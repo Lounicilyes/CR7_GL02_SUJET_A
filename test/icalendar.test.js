@@ -4,7 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const path = require('path');
 const { lireFichierPla } = require('../src/PlaParser');
-const { versICalendar, lundiSemaineISO, semaineISO } = require('../src/ICalendar');
+const { versICalendar, depuisICalendar, lundiSemaineISO, semaineISO } = require('../src/ICalendar');
 
 const DATA = path.join(__dirname, '..', 'data');
 
@@ -34,3 +34,33 @@ test('export d\'une seule semaine', () => {
   assert.throws(() => versICalendar(p, { annee: 2027, semaine: 30 }), /n'est pas couverte/);
 });
 
+test('export puis import iCalendar : on retrouve la même grille', () => {
+  for (const f of ['planningDom/S20_Dom_Alberti.pla', 'planningInterv/S1_19_Int_Gros.pla']) {
+    const p = lireFichierPla(path.join(DATA, f));
+    const { planning } = depuisICalendar(versICalendar(p, { annee: 2027 }), { nom: p.nom, info: p.info });
+    assert.deepStrictEqual(planning.grille, p.grille);
+  }
+});
+
+test('import d\'un agenda externe (heure UTC, ligne pliée, chevauchement)', () => {
+  const ics = [
+    'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//test//FR',
+    'BEGIN:VEVENT', 'UID:1', 'DTSTAMP:20270101T000000Z',
+    'DTSTART:20270524T070000Z', 'DTEND:20270524T080000Z', // 9h-10h à Paris (heure d'été)
+    'SUMMARY:Soins M. Dupont\\; pansement', 'END:VEVENT',
+    'BEGIN:VEVENT', 'UID:2', 'DTSTAMP:20270101T000000Z',
+    'DTSTART:20270524T093000', 'DTEND:20270524T101500',
+    'SUMMARY:Visite Mme', ' Val', 'END:VEVENT',
+    'END:VCALENDAR', '',
+  ].join('\r\n');
+  const { planning, avertissements } = depuisICalendar(ics, { nom: 'C. Gross', info: 'Infirmière' });
+  assert.strictEqual(planning.grille[18][0], 'Soins M. Dupont, pansement'); // 9h00, ';' remplacé
+  assert.strictEqual(planning.grille[19][0], 'Soins M. Dupont, pansement');
+  assert.strictEqual(planning.grille[20][0], 'Visite MmeVal'); // 10h00 (déplié)
+  assert.strictEqual(planning.grille[21][0], 'vide');
+  assert.strictEqual(avertissements.length, 1); // 9h30 déjà occupé
+});
+
+test('un fichier qui n\'est pas un iCalendar est refusé', () => {
+  assert.throws(() => depuisICalendar('bonjour'), /BEGIN:VCALENDAR/);
+});

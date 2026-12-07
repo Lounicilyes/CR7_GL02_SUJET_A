@@ -5,9 +5,10 @@
 
 const fs = require('fs');
 const path = require('path');
+const { analyserPla } = require('./src/PlaParser');
 const { charger, trouver, depotLocal } = require('./src/depot');
 const { detecterConflits, formaterConflit } = require('./src/conflits');
-const { versICalendar } = require('./src/ICalendar');
+const { versICalendar, depuisICalendar } = require('./src/ICalendar');
 const { JOURS, Creneau } = require('./src/Creneau');
 
 // Messages du cahier des charges, à l'identique
@@ -24,7 +25,7 @@ const AIDE = `Planning Adom - traitement des plannings PlanInfo
 Utilisation : node cli.js <commande> [arguments] [options]
 
 Commandes
-  importer <fichiers|dossiers...>   importe des plannings .pla dans le dépôt local ./plannings (S2)
+  importer <fichiers|dossiers...>   importe des plannings .pla ou .ics dans le dépôt local ./plannings (S2, S7)
   afficher <nom>                    affiche un planning importé (S5)
   conflits                          détecte les conflits entre les plannings importés (S3)
   exporter <nom>                    exporte un planning importé au format iCalendar .ics (S1, S7)
@@ -32,9 +33,12 @@ Commandes
   aide                              affiche cette aide
 
 Options
-  --semaine <n>          numéro de semaine (afficher, exporter, calendrier)
+  --semaine <n>          numéro de semaine (afficher, exporter, calendrier, importer .ics)
   --annee <aaaa>         année des dates iCalendar (défaut : année en cours)
   --service <nom>        calendrier : google, thunderbird, zimbra ou telephone
+  --nom <"X. Nom">       importer .ics : nom de la personne du planning
+  --info <texte>         importer .ics : adresse (domicile) ou métier (intervenant)
+  --type <dom|int>       importer .ics : type de planning créé (défaut : int)
 
 Exemples
   node cli.js importer data
@@ -42,10 +46,11 @@ Exemples
   node cli.js afficher "M. Alberti" --semaine 20
   node cli.js exporter "C. Gross" --semaine 21 --annee 2027
   node cli.js calendrier "C. Gross" --semaine 21 --annee 2027 --service thunderbird
+  node cli.js importer S21_52_Int_Gross.ics --nom "C. Gross" --info "Infirmière" --semaine 21 --annee 2027
 `;
 
 // ---------- lecture des arguments ----------
-const OPTIONS_AVEC_VALEUR = new Set(['semaine', 'annee', 'service']);
+const OPTIONS_AVEC_VALEUR = new Set(['semaine', 'annee', 'service', 'nom', 'info', 'type']);
 const OPTIONS_SANS_VALEUR = new Set(['help', 'h']);
 
 function lireArguments(argv) {
@@ -80,7 +85,7 @@ function lireArguments(argv) {
 
 // ---------- commandes ----------
 
-// S2 : importer des plannings
+// S2 : importer des plannings (S7 : y compris au format iCalendar)
 function cmdImporter(pos, opt) {
   if (!pos.length) throw new Error('indiquez au moins un fichier ou dossier');
   const depot = depotLocal();
@@ -90,6 +95,26 @@ function cmdImporter(pos, opt) {
   const refuser = fichier => { console.log(MESSAGES.importImpossible); console.log('  ' + fichier); erreurs++; };
 
   for (const chemin of pos) {
+    if (chemin.toLowerCase().endsWith('.ics')) {
+      // import iCalendar -> création d'un fichier .pla dans le dépôt
+      try {
+        const sem = opt.semaine ? 'S' + opt.semaine : 'S1_53';
+        const type = opt.type === 'dom' ? 'Dom' : 'Int';
+        const nomBase = (opt.nom || path.basename(chemin, '.ics')).split(/[\s.]+/).pop().replace(/[^A-Za-z0-9-]/g, '');
+        const sortie = path.join(depot, sem + '_' + type + '_' + (nomBase || 'Import') + '.pla');
+        const { planning, avertissements } = depuisICalendar(fs.readFileSync(chemin, 'utf8'), {
+          nom: opt.nom, info: opt.info, semaine: opt.semaine, annee: opt.annee, fichier: sortie,
+        });
+        avertissements.forEach(a => console.log('  attention : ' + a));
+        const texte = planning.versPla();
+        analyserPla(texte); // le fichier produit doit respecter la grammaire .pla
+        fs.writeFileSync(sortie, texte, 'utf8');
+        console.log('Importé  ' + chemin + ' -> ' + sortie);
+      } catch (e) {
+        refuser(chemin);
+      }
+      continue;
+    }
 
     const { plannings, rejets, introuvables } = charger([chemin]);
     for (const p of plannings) {

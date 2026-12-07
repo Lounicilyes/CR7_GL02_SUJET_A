@@ -75,6 +75,16 @@ test('S6 : service de calendrier choisi, message exact si le planning n\'existe 
   assert.doesNotMatch(r.texte, /Google|Zimbra|Téléphone/);
 });
 
+test('S7 : un planning exporté puis réimporté depuis le .ics donne la même grille', () => {
+  const d = dossierAvecImport();
+  lancer(['exporter', 'C. Gross', '--semaine', '21', '--annee', '2027'], d);
+  const d2 = dossierVide();
+  const r = lancer(['importer', path.join(d, 'S21_52_Int_Gross.ics'), '--nom', 'C. Gross', '--info', 'Infirmière', '--semaine', '21', '--annee', '2027'], d2);
+  assert.strictEqual(r.code, 0);
+  const lignes = f => fs.readFileSync(f, 'utf8').split('\r\n');
+  assert.deepStrictEqual(lignes(path.join(d2, 'plannings', 'S21_Int_Gross.pla')), lignes(path.join(d, 'plannings', 'S21_52_Int_Gross.pla')));
+});
+
 test('S10 : les options retirées ou inconnues sont signalées', () => {
   for (const option of ['--debut', '--grille', '--html', '--depot', '--format', '-o']) {
     const r = lancer(['stats', 'M. Alberti', option, 'x'], dossierVide());
