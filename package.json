@@ -1,8 +1,13 @@
 {
+  "name": "planning-adom",
+  "version": "1.0.0",
+  "description": "Traitement des plannings PlanInfo de l'association Adom (projet GL02 A26, sujet A, équipe CR7)",
   "scripts": {
-    "test": "jasmine"
+    "test": "node --test"
   },
-  "devDependencies": {
-    "jasmine": "^5.1.0"
-  }
+  "engines": {
+    "node": ">=18"
+  },
+  "license": "UNLICENSED",
+  "private": true
 }
