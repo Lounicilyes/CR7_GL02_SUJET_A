@@ -1,0 +1,54 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { main } = require('../cli');
+
+const DATA = path.join(__dirname, '..', 'data');
+
+// lance la CLI dans le dossier donné (le dépôt local est ./plannings) et récupère ce qu'elle affiche
+function lancer(args, dossier) {
+  const sorties = [];
+  const log = console.log, err = console.error, cwd = process.cwd();
+  console.log = (...a) => sorties.push(a.join(' '));
+  console.error = (...a) => sorties.push(a.join(' '));
+  process.chdir(dossier);
+  try {
+    const code = main(args);
+    return { code, texte: sorties.join('\n') };
+  } finally {
+    process.chdir(cwd);
+    console.log = log;
+    console.error = err;
+  }
+}
+
+const dossierVide = () => fs.mkdtempSync(path.join(os.tmpdir(), 'adom-'));
+
+function dossierAvecImport() {
+  const d = dossierVide();
+  lancer(['importer', DATA], d);
+  return d;
+}
+
+test('S2 : import des 5 fichiers valides, message exact du cahier pour S20_Int_Gross.pla', () => {
+  const d = dossierVide();
+  const r = lancer(['importer', DATA], d);
+  assert.strictEqual(r.code, 1);
+  assert.strictEqual(fs.readdirSync(path.join(d, 'plannings')).length, 5);
+  assert.match(r.texte, /^Impossible d’importer le planning$/m);
+  assert.match(r.texte, /S20_Int_Gross\.pla$/m);
+});
+
+test('S10 : les options retirées ou inconnues sont signalées', () => {
+  for (const option of ['--debut', '--grille', '--html', '--depot', '--format', '-o']) {
+    const r = lancer(['stats', 'M. Alberti', option, 'x'], dossierVide());
+    assert.strictEqual(r.code, 1);
+    assert.match(r.texte, /option inconnue/);
+  }
+  assert.strictEqual(lancer(['verifier', DATA], dossierVide()).code, 1);
+  assert.strictEqual(lancer(['liste'], dossierVide()).code, 1);
+});
