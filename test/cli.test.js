@@ -57,6 +57,14 @@ test('S5 : "Planning inexistant" pour une personne sans planning importé', () =
   assert.match(r.texte, /06h30 - 07h00  Infirmière \(C\. Gross\)/);
 });
 
+test('S1 : export iCalendar, message exact si le planning n\'existe pas', () => {
+  assert.strictEqual(lancer(['exporter', 'C. Gross'], dossierVide()).texte, 'Impossible de télécharger le planning');
+  const d = dossierAvecImport();
+  const r = lancer(['exporter', 'C. Gross', '--semaine', '21', '--annee', '2027'], d);
+  assert.strictEqual(r.code, 0);
+  assert.match(fs.readFileSync(path.join(d, 'S21_52_Int_Gross.ics'), 'utf8'), /^BEGIN:VCALENDAR/);
+});
+
 test('S10 : les options retirées ou inconnues sont signalées', () => {
   for (const option of ['--debut', '--grille', '--html', '--depot', '--format', '-o']) {
     const r = lancer(['stats', 'M. Alberti', option, 'x'], dossierVide());

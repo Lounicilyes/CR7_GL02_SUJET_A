@@ -7,10 +7,12 @@ const fs = require('fs');
 const path = require('path');
 const { charger, trouver, depotLocal } = require('./src/depot');
 const { detecterConflits, formaterConflit } = require('./src/conflits');
+const { versICalendar } = require('./src/ICalendar');
 const { JOURS, Creneau } = require('./src/Creneau');
 
 // Messages du cahier des charges, à l'identique
 const MESSAGES = {
+  exportImpossible: 'Impossible de télécharger le planning',  // S1
   importImpossible: 'Impossible d’importer le planning',      // S2
   aucunConflit: 'Aucun conflit',                               // S3
   planningInexistant: 'Planning inexistant',                   // S5
@@ -24,19 +26,22 @@ Commandes
   importer <fichiers|dossiers...>   importe des plannings .pla dans le dépôt local ./plannings (S2)
   afficher <nom>                    affiche un planning importé (S5)
   conflits                          détecte les conflits entre les plannings importés (S3)
+  exporter <nom>                    exporte un planning importé au format iCalendar .ics (S1, S7)
   aide                              affiche cette aide
 
 Options
-  --semaine <n>          numéro de semaine (afficher)
+  --semaine <n>          numéro de semaine (afficher, exporter)
+  --annee <aaaa>         année des dates iCalendar (défaut : année en cours)
 
 Exemples
   node cli.js importer data
   node cli.js conflits
   node cli.js afficher "M. Alberti" --semaine 20
+  node cli.js exporter "C. Gross" --semaine 21 --annee 2027
 `;
 
 // ---------- lecture des arguments ----------
-const OPTIONS_AVEC_VALEUR = new Set(['semaine']);
+const OPTIONS_AVEC_VALEUR = new Set(['semaine', 'annee']);
 const OPTIONS_SANS_VALEUR = new Set(['help', 'h']);
 
 function lireArguments(argv) {
@@ -58,7 +63,7 @@ function lireArguments(argv) {
       pos.push(a);
     }
   }
-  const MAX = { semaine: 53 };
+  const MAX = { semaine: 53, annee: 9999 };
   for (const n of Object.keys(MAX)) {
     if (opt[n] !== undefined) {
       const v = Number(opt[n]);
@@ -136,6 +141,25 @@ function cmdConflits(pos) {
   return 0;
 }
 
+// S1 : exporter un planning au format iCalendar (S7)
+function cmdExporter(pos, opt) {
+  const msgErreur = MESSAGES.exportImpossible;
+  if (pos.length !== 1) throw new Error('indiquez le nom de la personne dont le planning a été importé');
+  const p = choisirUn(pos[0], opt);
+  if (p === undefined) return 1;
+  if (!p) { console.log(msgErreur); return 1; }
+
+  try {
+    const sortie = path.basename(p.fichier, '.pla') + '.ics';
+    fs.writeFileSync(sortie, versICalendar(p, { annee: opt.annee, semaine: opt.semaine }), 'utf8');
+    console.log('Planning exporté : ' + sortie);
+    return 0;
+  } catch (e) {
+    console.log(msgErreur);
+    return 1;
+  }
+}
+
 // ---------- programme principal ----------
 function main(argv) {
   let args;
@@ -145,6 +169,7 @@ function main(argv) {
     importer: cmdImporter,
     afficher: cmdAfficher,
     conflits: cmdConflits,
+    exporter: cmdExporter,
   };
   if (!commande || commande === 'aide' || opt.help || opt.h) { console.log(AIDE); return 0; }
   if (!commandes[commande]) { console.error('Commande inconnue : ' + commande + '\n'); console.log(AIDE); return 1; }
