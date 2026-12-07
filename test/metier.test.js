@@ -6,6 +6,7 @@ const path = require('path');
 const { Creneau } = require('../src/Creneau');
 const { lireFichierPla } = require('../src/PlaParser');
 const { detecterConflits } = require('../src/conflits');
+const { calculerStatistiques, specVegaLite, joursDeLaPeriode } = require('../src/statistiques');
 const { charger } = require('../src/depot');
 const { planning } = require('../fixtures/outils');
 
@@ -72,3 +73,60 @@ test('les noms sont comparés sans tenir compte des points ni des accents', () =
   assert.deepStrictEqual(detecterConflits([d, i]), []);
 });
 
+// ---------- statistiques ----------
+test('statistiques d\'un domicile sur une semaine', () => {
+  const { plannings } = charger([DATA]);
+  const st = calculerStatistiques(plannings, 'M. Alberti', { semaine: 20 });
+  assert.strictEqual(st.total, 19);
+  assert.deepStrictEqual(st.parSemaine, [{ semaine: 20, interventions: 19 }]);
+  const lundi = st.parJour.find(d => d.libelle === 'lundi');
+  assert.strictEqual(lundi.personnes, 4); // C. Gross, M. Champs, Sodoxa, J. Derenne
+  assert.strictEqual(lundi.interventions, 5);
+  assert.deepStrictEqual(st.parDomicile, [{ domicile: 'M. Alberti', interventions: 19 }]);
+});
+
+test('statistiques : messages d\'erreur du cahier des charges', () => {
+  const { plannings } = charger([DATA]);
+  assert.throws(() => calculerStatistiques([], 'M. Alberti', { semaine: 20 }), /Aucun planning importé/);
+  assert.throws(() => calculerStatistiques(plannings, 'M. Personne', { semaine: 20 }), /Bénéficiaire ou employé inexistant/);
+});
+
+test('S4 : statistiques d\'un employé, interventions par domicile', () => {
+  const { plannings } = charger([DATA]);
+  const st = calculerStatistiques(plannings, 'C. Gross', { semaine: 21 });
+  assert.strictEqual(st.total, 8);
+  assert.strictEqual(st.parDomicile.reduce((s, d) => s + d.interventions, 0), 8);
+  assert.ok(st.parDomicile.length > 1);
+});
+
+test('S4 : la visualisation Vega-Lite contient les interventions par semaine, par jour et par domicile', () => {
+  const { plannings } = charger([DATA]);
+  const spec = specVegaLite(calculerStatistiques(plannings, 'C. Gross', { annee: 2027 }));
+  assert.deepStrictEqual(spec.vconcat.map(v => v.title), ['Interventions par semaine', 'Interventions par jour', 'Interventions par domicile']);
+  assert.ok(spec.vconcat.every(v => v.encoding.y.field === 'interventions'));
+});
+
+test('S4 : semaine, mois ou année (chaque date de la période)', () => {
+  assert.deepStrictEqual(joursDeLaPeriode({ semaine: 20 }).jours.map(j => j.libelle), ['lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 'dimanche']);
+  const mai = joursDeLaPeriode({ mois: 5, annee: 2027 }).jours;
+  assert.strictEqual(mai.length, 31);
+  assert.deepStrictEqual([mai[0].date, mai[0].semaine, mai[30].date, mai[30].semaine], ['2027-05-01', 17, '2027-05-31', 22]);
+  assert.strictEqual(joursDeLaPeriode({ annee: 2027 }).jours.length, 365);
+  assert.strictEqual(joursDeLaPeriode({ annee: 2028 }).jours.length, 366);
+});
+
+test('S4 : statistiques d\'un mois, totalisées jour par jour', () => {
+  const { plannings } = charger([DATA]);
+  const st = calculerStatistiques(plannings, 'M. Alberti', { mois: 5, annee: 2027 });
+  assert.strictEqual(st.periode, 'mai 2027');
+  assert.strictEqual(st.parJour.length, 31);
+  assert.deepStrictEqual(st.parSemaine.map(s => s.semaine), [17, 18, 19, 20, 21, 22]);
+  assert.strictEqual(st.total, st.parJour.reduce((s, j) => s + j.interventions, 0));
+  assert.strictEqual(st.total, st.parSemaine.reduce((s, x) => s + x.interventions, 0));
+});
+
+test('S4 : les jours sans planning importé sont comptés à part', () => {
+  const { plannings } = charger([DATA]); // S20_Int_Gross.pla est rejeté
+  const st = calculerStatistiques(plannings, 'C. Gross', { mois: 5, annee: 2027 });
+  assert.strictEqual(st.joursSansPlanning, 7); // semaine 20 : 17 au 23 mai 2027
+});

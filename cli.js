@@ -8,6 +8,7 @@ const path = require('path');
 const { analyserPla } = require('./src/PlaParser');
 const { charger, trouver, depotLocal } = require('./src/depot');
 const { detecterConflits, formaterConflit } = require('./src/conflits');
+const { calculerStatistiques, formaterStatistiques, specVegaLite, ErreurStats } = require('./src/statistiques');
 const { versICalendar, depuisICalendar } = require('./src/ICalendar');
 const { JOURS, Creneau } = require('./src/Creneau');
 
@@ -28,14 +29,18 @@ Commandes
   importer <fichiers|dossiers...>   importe des plannings .pla ou .ics dans le dépôt local ./plannings (S2, S7)
   afficher <nom>                    affiche un planning importé (S5)
   conflits                          détecte les conflits entre les plannings importés (S3)
+  stats <nom>                       statistiques et visualisation pour un bénéficiaire ou un employé,
+                                    sur une semaine, un mois ou une année (S4)
   exporter <nom>                    exporte un planning importé au format iCalendar .ics (S1, S7)
   calendrier <nom>                  option "Ajouter à mon calendrier" pour le service choisi (S6)
   aide                              affiche cette aide
 
 Options
-  --semaine <n>          numéro de semaine (afficher, exporter, calendrier, importer .ics)
-  --annee <aaaa>         année des dates iCalendar (défaut : année en cours)
+  --semaine <n>          numéro de semaine (afficher, stats, exporter, calendrier, importer .ics)
+  --mois <1-12>          stats : mois étudié (avec --annee)
+  --annee <aaaa>         stats : année étudiée ; iCalendar : année des dates (défaut : année en cours)
   --service <nom>        calendrier : google, thunderbird, zimbra ou telephone
+  --vega <fichier>       stats : enregistre la visualisation (spécification Vega-Lite, .json)
   --nom <"X. Nom">       importer .ics : nom de la personne du planning
   --info <texte>         importer .ics : adresse (domicile) ou métier (intervenant)
   --type <dom|int>       importer .ics : type de planning créé (défaut : int)
@@ -44,13 +49,16 @@ Exemples
   node cli.js importer data
   node cli.js conflits
   node cli.js afficher "M. Alberti" --semaine 20
+  node cli.js stats "M. Alberti" --semaine 20
+  node cli.js stats "M. Alberti" --mois 5 --annee 2027 --vega alberti.json
+  node cli.js stats "C. Gross" --annee 2027
   node cli.js exporter "C. Gross" --semaine 21 --annee 2027
   node cli.js calendrier "C. Gross" --semaine 21 --annee 2027 --service thunderbird
   node cli.js importer S21_52_Int_Gross.ics --nom "C. Gross" --info "Infirmière" --semaine 21 --annee 2027
 `;
 
 // ---------- lecture des arguments ----------
-const OPTIONS_AVEC_VALEUR = new Set(['semaine', 'annee', 'service', 'nom', 'info', 'type']);
+const OPTIONS_AVEC_VALEUR = new Set(['semaine', 'mois', 'annee', 'service', 'vega', 'nom', 'info', 'type']);
 const OPTIONS_SANS_VALEUR = new Set(['help', 'h']);
 
 function lireArguments(argv) {
@@ -72,7 +80,7 @@ function lireArguments(argv) {
       pos.push(a);
     }
   }
-  const MAX = { semaine: 53, annee: 9999 };
+  const MAX = { semaine: 53, mois: 12, annee: 9999 };
   for (const n of Object.keys(MAX)) {
     if (opt[n] !== undefined) {
       const v = Number(opt[n]);
@@ -170,6 +178,28 @@ function cmdConflits(pos) {
   return 0;
 }
 
+// S4 : statistiques et visualisation sur les plannings importés
+function cmdStats(pos, opt) {
+  if (pos.length !== 1) throw new Error('indiquez le nom du bénéficiaire ou de l\'employé (un seul argument)');
+  // "une semaine/mois/année au choix"
+  if (opt.semaine && (opt.mois || opt.annee)) throw new Error('choisissez soit --semaine, soit --mois avec --annee, soit --annee');
+  if (opt.mois && !opt.annee) throw new Error('--mois s\'utilise avec --annee (ex. --mois 5 --annee 2027)');
+  if (!opt.semaine && !opt.annee) throw new Error('choisissez une période : --semaine <n>, --mois <1-12> --annee <aaaa> ou --annee <aaaa>');
+  let st;
+  try {
+    st = calculerStatistiques(charger().plannings, pos[0], { semaine: opt.semaine, mois: opt.mois, annee: opt.annee });
+  } catch (e) {
+    if (e instanceof ErreurStats) { console.log(e.message); return 1; }
+    throw e;
+  }
+  console.log(formaterStatistiques(st));
+  if (opt.vega) {
+    fs.writeFileSync(opt.vega, JSON.stringify(specVegaLite(st), null, 2));
+    console.log('\nVisualisation (Vega-Lite) : ' + opt.vega);
+  }
+  return 0;
+}
+
 // S6 : services de calendrier proposés (exemples du cahier : Thunderbird, Zimbra, Google Calendar,
 // et les agendas des téléphones mobiles)
 const SERVICES = {
@@ -214,6 +244,7 @@ function main(argv) {
     importer: cmdImporter,
     afficher: cmdAfficher,
     conflits: cmdConflits,
+    stats: cmdStats,
     exporter: (p, o) => cmdExporter(p, o, false),
     calendrier: (p, o) => cmdExporter(p, o, true),
   };

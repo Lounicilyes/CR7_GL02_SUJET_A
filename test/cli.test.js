@@ -50,6 +50,24 @@ test('S3 : les conflits portent sur les plannings importés uniquement', () => {
   assert.strictEqual(lancer(['conflits'], dossierAvecImport()).texte, 'Aucun conflit');
 });
 
+test('S4 : messages du cahier, sur les plannings importés uniquement', () => {
+  const vide = dossierVide();
+  assert.strictEqual(lancer(['stats', 'M. Alberti', '--semaine', '20'], vide).texte, 'Aucun planning importé');
+  assert.strictEqual(lancer(['stats', 'M. Alberti', DATA, '--semaine', '20'], vide).code, 1);
+  assert.strictEqual(lancer(['stats', 'M. Personne', '--semaine', '20'], dossierAvecImport()).texte, 'Bénéficiaire ou employé inexistant');
+});
+
+test('S4 : la période (semaine, mois ou année) est obligatoire', () => {
+  const d = dossierAvecImport();
+  assert.match(lancer(['stats', 'M. Alberti'], d).texte, /choisissez une période/);
+  assert.match(lancer(['stats', 'M. Alberti', '--mois', '5'], d).texte, /--mois s'utilise avec --annee/);
+  assert.match(lancer(['stats', 'M. Alberti', '--semaine', '20', '--annee', '2027'], d).texte, /choisissez soit/);
+  const r = lancer(['stats', 'M. Alberti', '--mois', '5', '--annee', '2027', '--vega', 'v.json'], d);
+  assert.strictEqual(r.code, 0);
+  assert.match(r.texte, /^Période : mai 2027$/m);
+  assert.strictEqual(JSON.parse(fs.readFileSync(path.join(d, 'v.json'), 'utf8')).vconcat.length, 3);
+});
+
 test('S5 : "Planning inexistant" pour une personne sans planning importé', () => {
   assert.strictEqual(lancer(['afficher', 'M. Alberti'], dossierVide()).texte, 'Planning inexistant');
   const r = lancer(['afficher', 'M. Alberti', '--semaine', '20'], dossierAvecImport());
