@@ -16,6 +16,7 @@ const MESSAGES = {
   importImpossible: 'Impossible d’importer le planning',      // S2
   aucunConflit: 'Aucun conflit',                               // S3
   planningInexistant: 'Planning inexistant',                   // S5
+  ajoutImpossible: 'Impossible d’ajouter le planning',        // S6
 };
 
 const AIDE = `Planning Adom - traitement des plannings PlanInfo
@@ -27,21 +28,24 @@ Commandes
   afficher <nom>                    affiche un planning importé (S5)
   conflits                          détecte les conflits entre les plannings importés (S3)
   exporter <nom>                    exporte un planning importé au format iCalendar .ics (S1, S7)
+  calendrier <nom>                  option "Ajouter à mon calendrier" pour le service choisi (S6)
   aide                              affiche cette aide
 
 Options
-  --semaine <n>          numéro de semaine (afficher, exporter)
+  --semaine <n>          numéro de semaine (afficher, exporter, calendrier)
   --annee <aaaa>         année des dates iCalendar (défaut : année en cours)
+  --service <nom>        calendrier : google, thunderbird, zimbra ou telephone
 
 Exemples
   node cli.js importer data
   node cli.js conflits
   node cli.js afficher "M. Alberti" --semaine 20
   node cli.js exporter "C. Gross" --semaine 21 --annee 2027
+  node cli.js calendrier "C. Gross" --semaine 21 --annee 2027 --service thunderbird
 `;
 
 // ---------- lecture des arguments ----------
-const OPTIONS_AVEC_VALEUR = new Set(['semaine', 'annee']);
+const OPTIONS_AVEC_VALEUR = new Set(['semaine', 'annee', 'service']);
 const OPTIONS_SANS_VALEUR = new Set(['help', 'h']);
 
 function lireArguments(argv) {
@@ -141,10 +145,22 @@ function cmdConflits(pos) {
   return 0;
 }
 
-// S1 : exporter un planning au format iCalendar (S7)
-function cmdExporter(pos, opt) {
-  const msgErreur = MESSAGES.exportImpossible;
+// S6 : services de calendrier proposés (exemples du cahier : Thunderbird, Zimbra, Google Calendar,
+// et les agendas des téléphones mobiles)
+const SERVICES = {
+  google: 'Google Agenda : Paramètres > Importer et exporter > Importer, puis choisir le fichier',
+  thunderbird: 'Thunderbird : Fichier > Ouvrir > Fichier d\'agenda (ou glisser le fichier dans l\'agenda)',
+  zimbra: 'Zimbra : Agenda > clic droit sur un agenda > Importer, puis choisir le fichier',
+  telephone: 'Téléphone : envoyer le fichier par mail et l\'ouvrir, il est proposé dans l\'agenda',
+};
+
+// S1 (exporter) et S6 (ajouter à mon calendrier) : export iCalendar (S7)
+function cmdExporter(pos, opt, pourCalendrier = false) {
+  const msgErreur = pourCalendrier ? MESSAGES.ajoutImpossible : MESSAGES.exportImpossible;
   if (pos.length !== 1) throw new Error('indiquez le nom de la personne dont le planning a été importé');
+  if (pourCalendrier && !SERVICES[opt.service]) {
+    throw new Error('choisissez le service de calendrier avec --service : ' + Object.keys(SERVICES).join(', '));
+  }
   const p = choisirUn(pos[0], opt);
   if (p === undefined) return 1;
   if (!p) { console.log(msgErreur); return 1; }
@@ -153,6 +169,10 @@ function cmdExporter(pos, opt) {
     const sortie = path.basename(p.fichier, '.pla') + '.ics';
     fs.writeFileSync(sortie, versICalendar(p, { annee: opt.annee, semaine: opt.semaine }), 'utf8');
     console.log('Planning exporté : ' + sortie);
+    if (pourCalendrier) {
+      console.log('\nPour ajouter ' + sortie + ' à votre agenda :');
+      console.log('  ' + SERVICES[opt.service]);
+    }
     return 0;
   } catch (e) {
     console.log(msgErreur);
@@ -169,7 +189,8 @@ function main(argv) {
     importer: cmdImporter,
     afficher: cmdAfficher,
     conflits: cmdConflits,
-    exporter: cmdExporter,
+    exporter: (p, o) => cmdExporter(p, o, false),
+    calendrier: (p, o) => cmdExporter(p, o, true),
   };
   if (!commande || commande === 'aide' || opt.help || opt.h) { console.log(AIDE); return 0; }
   if (!commandes[commande]) { console.error('Commande inconnue : ' + commande + '\n'); console.log(AIDE); return 1; }

@@ -65,6 +65,16 @@ test('S1 : export iCalendar, message exact si le planning n\'existe pas', () => 
   assert.match(fs.readFileSync(path.join(d, 'S21_52_Int_Gross.ics'), 'utf8'), /^BEGIN:VCALENDAR/);
 });
 
+test('S6 : service de calendrier choisi, message exact si le planning n\'existe pas', () => {
+  assert.strictEqual(lancer(['calendrier', 'C. Gross', '--service', 'google'], dossierVide()).texte, 'Impossible d’ajouter le planning');
+  const d = dossierAvecImport();
+  assert.match(lancer(['calendrier', 'C. Gross', '--semaine', '21'], d).texte, /--service/);
+  const r = lancer(['calendrier', 'C. Gross', '--semaine', '21', '--service', 'thunderbird'], d);
+  assert.strictEqual(r.code, 0);
+  assert.match(r.texte, /Thunderbird/);
+  assert.doesNotMatch(r.texte, /Google|Zimbra|Téléphone/);
+});
+
 test('S10 : les options retirées ou inconnues sont signalées', () => {
   for (const option of ['--debut', '--grille', '--html', '--depot', '--format', '-o']) {
     const r = lancer(['stats', 'M. Alberti', option, 'x'], dossierVide());
