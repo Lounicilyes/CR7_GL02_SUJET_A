@@ -43,6 +43,13 @@ test('S2 : import des 5 fichiers valides, message exact du cahier pour S20_Int_G
   assert.match(r.texte, /S20_Int_Gross\.pla$/m);
 });
 
+test('S5 : "Planning inexistant" pour une personne sans planning importé', () => {
+  assert.strictEqual(lancer(['afficher', 'M. Alberti'], dossierVide()).texte, 'Planning inexistant');
+  const r = lancer(['afficher', 'M. Alberti', '--semaine', '20'], dossierAvecImport());
+  assert.strictEqual(r.code, 0);
+  assert.match(r.texte, /06h30 - 07h00  Infirmière \(C\. Gross\)/);
+});
+
 test('S10 : les options retirées ou inconnues sont signalées', () => {
   for (const option of ['--debut', '--grille', '--html', '--depot', '--format', '-o']) {
     const r = lancer(['stats', 'M. Alberti', option, 'x'], dossierVide());

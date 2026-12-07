@@ -5,11 +5,13 @@
 
 const fs = require('fs');
 const path = require('path');
-const { charger, depotLocal } = require('./src/depot');
+const { charger, trouver, depotLocal } = require('./src/depot');
+const { JOURS, Creneau } = require('./src/Creneau');
 
 // Messages du cahier des charges, à l'identique
 const MESSAGES = {
   importImpossible: 'Impossible d’importer le planning',      // S2
+  planningInexistant: 'Planning inexistant',                   // S5
 };
 
 const AIDE = `Planning Adom - traitement des plannings PlanInfo
@@ -18,14 +20,19 @@ Utilisation : node cli.js <commande> [arguments] [options]
 
 Commandes
   importer <fichiers|dossiers...>   importe des plannings .pla dans le dépôt local ./plannings (S2)
+  afficher <nom>                    affiche un planning importé (S5)
   aide                              affiche cette aide
+
+Options
+  --semaine <n>          numéro de semaine (afficher)
 
 Exemples
   node cli.js importer data
+  node cli.js afficher "M. Alberti" --semaine 20
 `;
 
 // ---------- lecture des arguments ----------
-const OPTIONS_AVEC_VALEUR = new Set([]);
+const OPTIONS_AVEC_VALEUR = new Set(['semaine']);
 const OPTIONS_SANS_VALEUR = new Set(['help', 'h']);
 
 function lireArguments(argv) {
@@ -47,7 +54,7 @@ function lireArguments(argv) {
       pos.push(a);
     }
   }
-  const MAX = {};
+  const MAX = { semaine: 53 };
   for (const n of Object.keys(MAX)) {
     if (opt[n] !== undefined) {
       const v = Number(opt[n]);
@@ -83,6 +90,37 @@ function cmdImporter(pos, opt) {
   return erreurs ? 1 : 0;
 }
 
+// planning importé d'une personne ; --semaine départage plusieurs plannings (S1_19, S20, S21_52...)
+function choisirUn(nom, opt) {
+  const trouves = trouver(nom, opt.semaine);
+  if (trouves.length > 1) {
+    console.log('Plusieurs plannings correspondent, précisez --semaine :');
+    trouves.forEach(p => console.log('  ' + path.basename(p.fichier) + ' (' + p.libelleSemaines() + ')'));
+    return undefined;
+  }
+  return trouves[0] || null;
+}
+
+// S5 : afficher un planning importé
+function cmdAfficher(pos, opt) {
+  if (pos.length !== 1) throw new Error('indiquez le nom de la personne dont le planning a été importé');
+  const p = choisirUn(pos[0], opt);
+  if (p === undefined) return 1;
+  if (!p) { console.log(MESSAGES.planningInexistant); return 1; }
+
+  console.log((p.type === 'domicile' ? 'Planning du domicile de ' : 'Planning de l\'intervenant ') + p.nom + ' - ' + p.info);
+  console.log(p.libelleSemaines() + '\n');
+  const ivs = p.interventions();
+  if (!ivs.length) { console.log('Aucune intervention.'); return 0; }
+  JOURS.forEach((jour, j) => {
+    const duJour = ivs.filter(iv => iv.jour === j);
+    if (!duJour.length) return;
+    console.log(jour);
+    for (const iv of duJour) console.log('  ' + Creneau.heure(iv.debut) + ' - ' + Creneau.heure(iv.fin) + '  ' + iv.contenu);
+  });
+  return 0;
+}
+
 // ---------- programme principal ----------
 function main(argv) {
   let args;
@@ -90,6 +128,7 @@ function main(argv) {
   const { commande, pos, opt } = args;
   const commandes = {
     importer: cmdImporter,
+    afficher: cmdAfficher,
   };
   if (!commande || commande === 'aide' || opt.help || opt.h) { console.log(AIDE); return 0; }
   if (!commandes[commande]) { console.error('Commande inconnue : ' + commande + '\n'); console.log(AIDE); return 1; }
