@@ -43,6 +43,13 @@ test('S2 : import des 5 fichiers valides, message exact du cahier pour S20_Int_G
   assert.match(r.texte, /S20_Int_Gross\.pla$/m);
 });
 
+test('S3 : les conflits portent sur les plannings importés uniquement', () => {
+  const vide = dossierVide();
+  assert.match(lancer(['conflits'], vide).texte, /^Aucun planning importé$/m);
+  assert.strictEqual(lancer(['conflits', DATA], vide).code, 1);
+  assert.strictEqual(lancer(['conflits'], dossierAvecImport()).texte, 'Aucun conflit');
+});
+
 test('S5 : "Planning inexistant" pour une personne sans planning importé', () => {
   assert.strictEqual(lancer(['afficher', 'M. Alberti'], dossierVide()).texte, 'Planning inexistant');
   const r = lancer(['afficher', 'M. Alberti', '--semaine', '20'], dossierAvecImport());

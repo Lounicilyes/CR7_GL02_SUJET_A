@@ -6,11 +6,13 @@
 const fs = require('fs');
 const path = require('path');
 const { charger, trouver, depotLocal } = require('./src/depot');
+const { detecterConflits, formaterConflit } = require('./src/conflits');
 const { JOURS, Creneau } = require('./src/Creneau');
 
 // Messages du cahier des charges, à l'identique
 const MESSAGES = {
   importImpossible: 'Impossible d’importer le planning',      // S2
+  aucunConflit: 'Aucun conflit',                               // S3
   planningInexistant: 'Planning inexistant',                   // S5
 };
 
@@ -21,6 +23,7 @@ Utilisation : node cli.js <commande> [arguments] [options]
 Commandes
   importer <fichiers|dossiers...>   importe des plannings .pla dans le dépôt local ./plannings (S2)
   afficher <nom>                    affiche un planning importé (S5)
+  conflits                          détecte les conflits entre les plannings importés (S3)
   aide                              affiche cette aide
 
 Options
@@ -28,6 +31,7 @@ Options
 
 Exemples
   node cli.js importer data
+  node cli.js conflits
   node cli.js afficher "M. Alberti" --semaine 20
 `;
 
@@ -121,6 +125,17 @@ function cmdAfficher(pos, opt) {
   return 0;
 }
 
+// S3 : conflits entre les plannings importés
+function cmdConflits(pos) {
+  if (pos.length) throw new Error('la commande conflits ne prend pas d\'argument : elle analyse les plannings importés');
+  const { plannings } = charger();
+  if (!plannings.length) { console.log('Aucun planning importé'); return 1; }
+  const conflits = detecterConflits(plannings);
+  if (!conflits.length) { console.log(MESSAGES.aucunConflit); return 0; }
+  conflits.forEach(c => console.log(formaterConflit(c)));
+  return 0;
+}
+
 // ---------- programme principal ----------
 function main(argv) {
   let args;
@@ -129,6 +144,7 @@ function main(argv) {
   const commandes = {
     importer: cmdImporter,
     afficher: cmdAfficher,
+    conflits: cmdConflits,
   };
   if (!commande || commande === 'aide' || opt.help || opt.h) { console.log(AIDE); return 0; }
   if (!commandes[commande]) { console.error('Commande inconnue : ' + commande + '\n'); console.log(AIDE); return 1; }
